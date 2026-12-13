@@ -15,7 +15,7 @@ KRAFTPROJECT — какво е променено (качи в хранилищ�
    icons/apps/kraftcnc.png  (нов — в папка icons/apps),
    icons/files/kraftcnc.png (нов — в папка icons/files)
 
-Обновяване на KRAFTCNC: качваш нов index.html (и ако е променен — sw.js с по-ново число в "kraftcnc-v28"),
+Обновяване на KRAFTCNC: качваш нов index.html (и ако е променен — sw.js с по-ново число в "kraftcnc-v29"),
 затваряш и отваряш програмата.
 
 МОДЕЛИТЕ: пазят се в браузъра на компютъра. За да ги пренесеш на друг компютър:

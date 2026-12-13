@@ -1,0 +1,26 @@
+{
+  "name": "KRAFTCNC",
+  "short_name": "KRAFTCNC",
+  "description": "CNC фронтове с фрезовки и изпращане към машината — М Плюс Мебели",
+  "lang": "bg",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#E9EDEF",
+  "theme_color": "#F2B11F",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "file_handlers": [
+    {
+      "action": "./",
+      "name": "Фронтове KRAFTCNC",
+      "accept": { "application/x-kraftcnc": [".kcnc"] },
+      "icons": [{ "src": "file-icon-192.png", "sizes": "192x192", "type": "image/png" }],
+      "launch_type": "multiple-clients"
+    }
+  ],
+  "launch_handler": { "client_mode": ["navigate-existing", "auto"] }
+}

@@ -1,0 +1,27 @@
+KRAFTCNC — как да го качиш в GitHub и да го инсталираш (като KRAFTCUT)
+
+1. В GitHub (акаунт DALGIQ84) създай ново хранилище: име  kraftcnc , Public.
+2. Add file -> Upload files. Качи ВСИЧКИ файлове от тази папка (не папката, а файловете):
+   index.html, manifest.webmanifest, sw.js, icon-192.png, icon-512.png, icon-maskable-512.png,
+   favicon.png, file-icon-192.png
+   После Commit changes.
+3. Settings -> Pages -> Build and deployment -> Source: Deploy from a branch -> Branch: main, папка / (root) -> Save.
+4. След 1-2 минути адресът е:  https://dalgiq84.github.io/kraftcnc/
+5. В KRAFTPROJECT качи променените файлове от папка KRAFTPROJECT (виж по-долу) — тогава
+   KRAFTCNC се появява като таб и като квадрат на началния екран.
+
+KRAFTPROJECT — какво е променено (качи в хранилището KRAFTPROJECT, замени старите):
+   index.html, manifest.webmanifest, sw.js, README.md,
+   icons/apps/kraftcnc.png  (нов — в папка icons/apps),
+   icons/files/kraftcnc.png (нов — в папка icons/files)
+
+Обновяване на KRAFTCNC: качваш нов index.html (и ако е променен — sw.js с по-ново число в "kraftcnc-v28"),
+затваряш и отваряш програмата.
+
+МОДЕЛИТЕ: пазят се в браузъра на компютъра. За да ги пренесеш на друг компютър:
+„Модели фрезовки“ -> „Запази библиотеката…“ -> на другия компютър „Зареди библиотека…“.
+Всеки запазен .kcnc файл носи и моделите, които ползва — отваря се еднакво навсякъде.
+
+ПАПКАТА НА МАШИНАТА: в „Към машината“ -> „Избери папка…“ избери CNC_PROG на cncpi
+(Мрежа -> cncpi -> CNC_PROG, или мрежовото устройство, ако си я закачил като Z:).
+Работи в Chrome/Edge на компютър.

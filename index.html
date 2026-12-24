@@ -336,7 +336,7 @@ fieldset.frames{display:block}
 
 <script>
 'use strict';
-var VERSION = '3.6';
+var VERSION = '3.6.1';
 document.getElementById('tbVer').textContent = 'v' + VERSION;
 var $ = function (s) { return document.querySelector(s); };
 var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
@@ -896,7 +896,7 @@ function projJson() {
 // Инструментите от файла: липсващите се добавят; със същото id, но други данни — пазим и двата (копие „(от файла)“).
 function importFileTools(list, mods) {
   var map = {}, add = 0, copies = 0, clash = [];
-  var key = function (t) { var c = Object.assign({}, t); delete c.id; return JSON.stringify(c); };
+  var key = function (t) { var c = Object.assign({}, t); delete c.id; delete c.name; return JSON.stringify(c); }; // без id и име: копието „(от файла)“ се познава при следващо отваряне
   (list || []).forEach(function (t0) {
     var t = fixTool(t0), ex = toolById(t.id);
     if (ex && key(ex) === key(t)) return;                                   // същият е
@@ -911,6 +911,7 @@ function importFileTools(list, mods) {
   if (add || copies) saveTools();
   return { add: add, copies: copies, clash: clash };
 }
+function mKey(m) { var c = Object.assign({}, m); delete c.id; delete c.name; return JSON.stringify(c); }
 function loadProjText(txt, handle, fname) {
   var d = JSON.parse(txt);
   if (!d || d.app !== 'KRAFTCNC' || !d.P) throw new Error('Това не е файл на KRAFTCNC');
@@ -918,9 +919,12 @@ function loadProjText(txt, handle, fname) {
   var tNote = (tAdd ? 'добавени ' + tAdd + ' инструмента от файла' : '') + (ti.copies ? ' (' + ti.copies + ' различни от твоите — запазени са и двата)' : '') + (ti.clash.length ? '; внимание: ' + ti.clash.join(', ') + ' вече ги има с други данни — провери инструментите' : '');
   (d.models || []).forEach(function (m) {
     if (m.sample && OLD_SAMPLE_IDS.indexOf(m.id) >= 0) return; // старите примерни модели не се връщат
-    var ex = modelById(m.id);
-    if (!ex) { models.push(normModel(m)); added++; }
-    else if (JSON.stringify(ex) !== JSON.stringify(normModel(m))) {
+    var ex = modelById(m.id), nm = normModel(m);
+    // №23а: вече има модел със същите настройки (вкл. копие от предишно отваряне) — ползваме него, не правим ново копие
+    var same = (ex && mKey(ex) === mKey(nm)) ? ex : models.find(function (x) { return mKey(x) === mKey(nm); });
+    if (same) { if (same.id !== m.id) d.P.fronts.forEach(function (f) { if (f.model === m.id) f.model = same.id; }); return; }
+    if (!ex) { models.push(nm); added++; }
+    else {
       // Моделът в библиотеката е различен от този във файла — пазим и двата, за да не се смени фрезовката тихомълком.
       var c = normModel(Object.assign({}, m, { id: m.id + '-' + uid(), name: m.name + ' (от файла)' }));
       models.push(c); d.P.fronts.forEach(function (f) { if (f.model === m.id) f.model = c.id; }); added++;

@@ -336,7 +336,7 @@ fieldset.frames{display:block}
 
 <script>
 'use strict';
-var VERSION = '3.6.1';
+var VERSION = '3.6.2';
 document.getElementById('tbVer').textContent = 'v' + VERSION;
 var $ = function (s) { return document.querySelector(s); };
 var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
@@ -906,7 +906,8 @@ function importFileTools(list, mods) {
     if (ex) { var c = Object.assign({}, t, { id: uid(), name: (t.name || toolAutoName(t)) + ' (от файла)' }); tools.push(c); map[t.id] = c.id; copies++; }
     else { tools.push(t); add++; }
   });
-  var fix = function (o) { (o.frames || []).forEach(function (f) { if (map[f.tool]) f.tool = map[f.tool]; }); if (map[o.grooveTool]) o.grooveTool = map[o.grooveTool]; if (map[o.glassTool]) o.glassTool = map[o.glassTool]; };
+  var to = function (id) { return map.hasOwnProperty(id) ? map[id] : id; }; // една смяна по id от файла, без верижни смени
+  var fix = function (o) { (o.frames || []).forEach(function (f) { f.tool = to(f.tool); }); if (o.grooveTool) o.grooveTool = to(o.grooveTool); if (o.glassTool) o.glassTool = to(o.glassTool); };
   (mods || []).forEach(function (m) { fix(m); (m.variants || []).forEach(fix); });
   if (add || copies) saveTools();
   return { add: add, copies: copies, clash: clash };
@@ -917,19 +918,21 @@ function loadProjText(txt, handle, fname) {
   if (!d || d.app !== 'KRAFTCNC' || !d.P) throw new Error('Това не е файл на KRAFTCNC');
   var added = 0, ti = importFileTools(d.tools, d.models), tAdd = ti.add + ti.copies;
   var tNote = (tAdd ? 'добавени ' + tAdd + ' инструмента от файла' : '') + (ti.copies ? ' (' + ti.copies + ' различни от твоите — запазени са и двата)' : '') + (ti.clash.length ? '; внимание: ' + ti.clash.join(', ') + ' вече ги има с други данни — провери инструментите' : '');
+  var mmap = {}; // модел от файла → модел тук; фронтовете се сменят чак накрая, веднъж
   (d.models || []).forEach(function (m) {
     if (m.sample && OLD_SAMPLE_IDS.indexOf(m.id) >= 0) return; // старите примерни модели не се връщат
     var ex = modelById(m.id), nm = normModel(m);
     // №23а: вече има модел със същите настройки (вкл. копие от предишно отваряне) — ползваме него, не правим ново копие
     var same = (ex && mKey(ex) === mKey(nm)) ? ex : models.find(function (x) { return mKey(x) === mKey(nm); });
-    if (same) { if (same.id !== m.id) d.P.fronts.forEach(function (f) { if (f.model === m.id) f.model = same.id; }); return; }
+    if (same) { if (same.id !== m.id) mmap[m.id] = same.id; return; }
     if (!ex) { models.push(nm); added++; }
     else {
       // Моделът в библиотеката е различен от този във файла — пазим и двата, за да не се смени фрезовката тихомълком.
       var c = normModel(Object.assign({}, m, { id: m.id + '-' + uid(), name: m.name + ' (от файла)' }));
-      models.push(c); d.P.fronts.forEach(function (f) { if (f.model === m.id) f.model = c.id; }); added++;
+      models.push(c); mmap[m.id] = c.id; added++;
     }
   });
+  d.P.fronts.forEach(function (f) { if (mmap.hasOwnProperty(f.model)) f.model = mmap[f.model]; });
   if (added) { models.forEach(function (m) { if (mSnap[m.id] == null) snapModel(m); }); saveModels(); }
   P = migrateP(Object.assign(blankProj(), d.P)); fileHandle = handle || null; dirty = false; selId = null; autosave();
   renderProjHead(); renderFronts(); renderModels(); showTab('fronts');

@@ -138,6 +138,7 @@ fieldset.frames{display:block}
 .tform>div:first-child{display:flex;flex-direction:column;gap:10px}
 .tpic{padding-top:20px;color:var(--muted)}
 .ttab-more{width:auto;height:30px;font-size:13px;margin-left:6px}
+.bnote{background:var(--warn-soft);border-left-color:var(--warn)}
 .note{background:var(--accent-soft);border-left:4px solid var(--accent);border-radius:4px;padding:8px 12px;font-size:13px}
 </style>
 </head>
@@ -244,6 +245,7 @@ fieldset.frames{display:block}
     <h2>Общи настройки</h2>
     <div class="grid" style="max-width:720px">
       <label class="field"><span class="label">Дебелина МДФ, мм</span><input type="number" id="sThick" min="3" max="60" step="1"></label>
+      <label class="field"><span class="label">Допустимо под плочата при изрязване, мм</span><input type="number" id="sUnder" min="0" max="10" step="0.1"></label>
       <label class="field"><span class="label">Безопасна височина (Safe Z), мм</span><input type="number" id="sSafeZ" min="1" step="any"></label>
       <label class="field"><span class="label">Височина в началото (Home Z), мм</span><input type="number" id="sHomeZ" min="1" step="any"></label>
       <div class="field" style="grid-column:1/-1"><span class="label">Къде застава шпинделът накрая (X / Y / Z), мм</span>
@@ -265,6 +267,7 @@ fieldset.frames{display:block}
         <button type="button" data-do="tDel">Изтрий</button>
       </div>
     </div>
+<div class="note bnote" data-backup hidden>Моделите и инструментите са само в този браузър. Имаш промени, които не са в копие от <b class="bdays"></b> дни (последно копие: <span class="blast"></span>). <button type="button" class="primary" data-do="mExport" style="margin-left:8px">Запази библиотеката…</button></div>
     <div class="hint">Параметрите са като в Tool Database на Aspire. Дълбочината на всяка линия се задава в „Модели фрезовки“.</div>
     <div class="ttabs" id="toolTabs"></div>
     <div class="tdb">
@@ -285,6 +288,7 @@ fieldset.frames{display:block}
         <button type="button" data-do="mImport">Зареди библиотека…</button>
       </div>
     </div>
+<div class="note bnote" data-backup hidden>Моделите и инструментите са само в този браузър. Имаш промени, които не са в копие от <b class="bdays"></b> дни (последно копие: <span class="blast"></span>). <button type="button" class="primary" data-do="mExport" style="margin-left:8px">Запази библиотеката…</button></div>
     <div class="note">Модели <b>М1–М11</b>. Докато не ги настроиш, са с етикет <span class="tag sample">ДА СЕ НАСТРОИ</span> и правят рамка 60 мм за проба. Избери модел, настрой го и натисни <b>„Запази модела“</b> (или Ctrl+S) — дотогава промените не са запазени. „Запази библиотеката“ ги пренася на друг компютър.</div>
     <div class="mgrid">
       <div class="mlist" id="mList"></div>
@@ -332,7 +336,7 @@ fieldset.frames{display:block}
 
 <script>
 'use strict';
-var VERSION = '3.5.1';
+var VERSION = '3.6';
 document.getElementById('tbVer').textContent = 'v' + VERSION;
 var $ = function (s) { return document.querySelector(s); };
 var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
@@ -503,6 +507,29 @@ function pathLen(p) {
 }
 
 // Връща {paths, warn[], smooth(bool), reason}
+// №7: операции, които слизат под плочата (повече от допустимото). Рязане точно до дебелината е нормално.
+function opLabel(fr, j) { return 'операция ' + (j + 1) + ' (' + (fr.op === 'pocket' ? 'джоб' : '2D профил') + ')'; }
+function depthIssues(m) {
+  var th = num(S.thick, 18), tol = Math.max(0, num(S.underTol, 0.5)), out = [];
+  var mm = function (v) { return String(Math.round(v * 10) / 10).replace('.', ','); };
+  var add = function (lab, dep) { dep = num(dep); if (th > 0 && dep > th + tol + 1e-9) out.push({ text: lab + ': ' + mm(dep) + ' мм — ' + mm(dep - th) + ' мм под плочата (' + mm(th) + ' мм)', over: dep - th }); };
+  if (m.frame) (m.frames || []).forEach(function (fr, j) { add(opLabel(fr, j).replace(/^о/, 'О'), fr.depth); });
+  if (m.useGrooves) add('Каналите', m.grooveDepth);
+  if (m.glass) add('Стъклото', m.glassDepth);
+  return out;
+}
+// Всички фронтове на поръчката, които слизат под плочата
+function deepFronts() {
+  var w = [];
+  P.fronts.forEach(function (f, i) { var r = buildFront(num(f.w), num(f.h), geomOf(f), frontOpt()); (r.deep || []).forEach(function (x) { w.push('№' + (i + 1) + (f.label ? ' ' + f.label : '') + ' — ' + x.text); }); });
+  return w;
+}
+// Списък с проблеми → изрично потвърждение (празен списък = продължава)
+async function confirmList(title, list, okText) {
+  if (!list.length) return true;
+  var shown = list.slice(0, 12).map(function (x) { return '• ' + x; }).join('\n') + (list.length > 12 ? '\n… и още ' + (list.length - 12) : '');
+  return (await ask(title + '\n\n' + shown, [{ t: okText, k: 'danger' }, { t: 'Откажи' }])) === 0;
+}
 // Контур на поле, отместен с dd навътре (отрицателно = навън), с радиус rr на ъглите.
 function makeShape(fx0, fx1, y0, y1, ph, useArch, a) {
   return function (dd, rr) {
@@ -528,6 +555,7 @@ function buildFront(W, H, m, opt) {
   var base = frames.reduce(function (a, f) { return !a || num(f.offset) < num(a.offset) ? f : a; }, null);
   var o = base ? num(base.offset) : 0, r = base ? num(base.radius) : 0, k = m.usePanels ? Math.max(1, Math.round(num(m.panels, 1))) : 1, g = num(m.gap), ah = m.useArch ? num(m.arch) : 0;
   if (m.frame && !frames.length) out.warn.push('Няма зададени рамки');
+  depthIssues(m).forEach(function (x) { out.warn.push(x.text); out.deep = (out.deep || []).concat([x]); });
   if (frames.length) {
     var fx0 = o, fy0 = o, fx1 = W - o, fy1 = H - o;
     var ph = (fy1 - fy0 - (k - 1) * g) / k;
@@ -687,7 +715,7 @@ function download(blob, name) { var a = document.createElement('a'); a.href = UR
 
 /* ================= ПОРЪЧКА ================= */
 /* Общи настройки (за всички поръчки) */
-var S = (function () { var d = { thick: 18, smooth: 140, passMode: 'equal', safeZ: 5, homeZ: 20, alwaysT1: true, endX: 0, endY: 0, endZ: 20 }; try { return Object.assign(d, JSON.parse(localStorage.getItem('kraftcnc-settings') || '{}')); } catch (e) { return d; } })();
+var S = (function () { var d = { thick: 18, underTol: 0.5, smooth: 140, passMode: 'equal', safeZ: 5, homeZ: 20, alwaysT1: true, endX: 0, endY: 0, endZ: 20 }; try { return Object.assign(d, JSON.parse(localStorage.getItem('kraftcnc-settings') || '{}')); } catch (e) { return d; } })();
 function migrateSmooth() {
   if (S.smoothPerModel) return;
   var g = num(S.smooth, 140) || 140;
@@ -793,7 +821,9 @@ $('#frontTbl').addEventListener('click', function (e) {
 });
 $('#frontTbl').addEventListener('focusin', function (e) { var tr = e.target.closest('tr.f'); if (tr && selId !== tr.dataset.id) { selId = tr.dataset.id; document.querySelectorAll('#frontTbl tr.sel').forEach(function (x) { x.classList.remove('sel'); }); tr.classList.add('sel'); renderPreview(); } });
 $('#pName').addEventListener('input', function (e) { P.name = e.target.value; markDirty(); });
-$('#sThick').addEventListener('input', function (e) { S.thick = num(e.target.value); saveS(); });
+$('#sThick').addEventListener('input', function (e) { S.thick = num(e.target.value); saveS(); renderFronts(); });
+$('#sUnder').value = S.underTol;
+$('#sUnder').addEventListener('input', function (e) { S.underTol = Math.max(0, num(e.target.value)); saveS(); renderFronts(); });
 $('#sPass').value = S.passMode;
 $('#sPass').addEventListener('change', function (e) { S.passMode = e.target.value; saveS(); });
 $('#sEndX').value = S.endX; $('#sEndY').value = S.endY; $('#sEndZ').value = S.endZ;
@@ -856,14 +886,36 @@ ACT.newProj = async function () {
 
 /* ---------- файлове .kcnc ---------- */
 function projFileName() { return ((P.name || 'Фронтове') + '').replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.kcnc'; }
+// Инструментите, които ползва един модел (и вариантите му)
+function modelToolIds(m) { var ids = []; [m].concat(m.variants || []).forEach(function (o) { (o.frames || []).forEach(function (f) { if (f.tool) ids.push(f.tool); }); if (o.grooveTool) ids.push(o.grooveTool); if (o.glassTool) ids.push(o.glassTool); }); return ids; }
 function projJson() {
-  var used = {}; P.fronts.forEach(function (f) { var m = modelById(f.model); if (m) used[m.id] = m; });
-  return JSON.stringify({ app: 'KRAFTCNC', v: 1, saved: new Date().toISOString(), P: P, models: Object.keys(used).map(function (k) { return used[k]; }) }, null, 1);
+  var used = {}, tu = {}; P.fronts.forEach(function (f) { var m = modelById(f.model); if (m) used[m.id] = m; });
+  Object.keys(used).forEach(function (k) { modelToolIds(used[k]).forEach(function (id) { var t = toolById(id); if (t) tu[id] = t; }); });
+  return JSON.stringify({ app: 'KRAFTCNC', v: 1, saved: new Date().toISOString(), P: P, models: Object.keys(used).map(function (k) { return used[k]; }), tools: Object.keys(tu).map(function (k) { return tu[k]; }) }, null, 1);
 }
-function loadProjText(txt, handle) {
+// Инструментите от файла: липсващите се добавят; със същото id, но други данни — пазим и двата (копие „(от файла)“).
+function importFileTools(list, mods) {
+  var map = {}, add = 0, copies = 0, clash = [];
+  var key = function (t) { var c = Object.assign({}, t); delete c.id; return JSON.stringify(c); };
+  (list || []).forEach(function (t0) {
+    var t = fixTool(t0), ex = toolById(t.id);
+    if (ex && key(ex) === key(t)) return;                                   // същият е
+    var same = tools.find(function (x) { return key(x) === key(t); });
+    if (same) { map[t.id] = same.id; return; }                               // същите данни под друго id
+    if (tools.some(function (x) { return num(x.n) === num(t.n); }) && clash.indexOf('T' + t.n) < 0) clash.push('T' + t.n);
+    if (ex) { var c = Object.assign({}, t, { id: uid(), name: (t.name || toolAutoName(t)) + ' (от файла)' }); tools.push(c); map[t.id] = c.id; copies++; }
+    else { tools.push(t); add++; }
+  });
+  var fix = function (o) { (o.frames || []).forEach(function (f) { if (map[f.tool]) f.tool = map[f.tool]; }); if (map[o.grooveTool]) o.grooveTool = map[o.grooveTool]; if (map[o.glassTool]) o.glassTool = map[o.glassTool]; };
+  (mods || []).forEach(function (m) { fix(m); (m.variants || []).forEach(fix); });
+  if (add || copies) saveTools();
+  return { add: add, copies: copies, clash: clash };
+}
+function loadProjText(txt, handle, fname) {
   var d = JSON.parse(txt);
   if (!d || d.app !== 'KRAFTCNC' || !d.P) throw new Error('Това не е файл на KRAFTCNC');
-  var added = 0;
+  var added = 0, ti = importFileTools(d.tools, d.models), tAdd = ti.add + ti.copies;
+  var tNote = (tAdd ? 'добавени ' + tAdd + ' инструмента от файла' : '') + (ti.copies ? ' (' + ti.copies + ' различни от твоите — запазени са и двата)' : '') + (ti.clash.length ? '; внимание: ' + ti.clash.join(', ') + ' вече ги има с други данни — провери инструментите' : '');
   (d.models || []).forEach(function (m) {
     if (m.sample && OLD_SAMPLE_IDS.indexOf(m.id) >= 0) return; // старите примерни модели не се връщат
     var ex = modelById(m.id);
@@ -877,7 +929,8 @@ function loadProjText(txt, handle) {
   if (added) { models.forEach(function (m) { if (mSnap[m.id] == null) snapModel(m); }); saveModels(); }
   P = migrateP(Object.assign(blankProj(), d.P)); fileHandle = handle || null; dirty = false; selId = null; autosave();
   renderProjHead(); renderFronts(); renderModels(); showTab('fronts');
-  toast('Отворено: ' + (handle ? handle.name : P.name) + (added ? ' · добавени ' + added + ' модела от файла' : ''));
+  toast('Отворено: ' + (handle ? handle.name : (fname || P.name)) + (added ? ' · добавени ' + added + ' модела от файла' : '') + (tNote ? ' · ' + tNote : ''));
+  if (added || tAdd) markLib();
 }
 ACT.openProj = async function () {
   if (dirty && !(await yes('Има незапазени промени. Отваряш друг файл?', 'Отвори', true))) return;
@@ -899,8 +952,17 @@ ACT.saveProjAs = async function () {
   } else { download(new Blob([projJson()], { type: 'application/json' }), projFileName()); dirty = false; autosave(); renderProjHead(); }
 };
 // Връзка с KRAFTPROJECT (двоен клик на .kcnc) и инсталираната програма.
-window.kraftOpen = async function (handle) { loadProjText(await (await handle.getFile()).text(), handle); };
-if ('launchQueue' in window && window.launchQueue) window.launchQueue.setConsumer(async function (lp) { if (lp.files && lp.files.length) { try { await window.kraftOpen(lp.files[0]); } catch (e) { toast(e.message, true); } } });
+// Връща true, ако е отворен; false при отказ или грешка (тогава нищо не се променя).
+window.kraftOpen = async function (h) {
+  if (!h) return false;
+  if (dirty && !(await yes('Има незапазени промени. Отваряш друг файл?', 'Отвори', true))) return false;
+  try {
+    var file = typeof h.getFile === 'function' ? await h.getFile() : h; // KRAFTPROJECT понякога подава обикновен File
+    loadProjText(await file.text(), typeof h.createWritable === 'function' ? h : null, file.name);
+    return true;
+  } catch (e) { toast('Не можах да отворя файла: ' + e.message, true); return false; }
+};
+if ('launchQueue' in window && window.launchQueue) window.launchQueue.setConsumer(async function (lp) { if (lp.files && lp.files.length) await window.kraftOpen(lp.files[0]); });
 
 /* ---------- DXF ---------- */
 function safeName(s) { return String(s).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim(); }
@@ -919,14 +981,16 @@ function warnSummary() {
   P.fronts.forEach(function (f, i) { var r = buildFront(num(f.w), num(f.h), geomOf(f), frontOpt()); if (r.warn.length) w.push('№' + (i + 1) + ': ' + r.warn.join(', ')); });
   return w;
 }
-ACT.dxfOne = function () {
+ACT.dxfOne = async function () {
   var f = selFront(); if (!f) return; var i = P.fronts.indexOf(f);
   var r = buildFront(num(f.w), num(f.h), geomOf(f), frontOpt());
   if (!r.paths.length) { toast('Няма какво да се фрезова на този фронт (' + (r.reason || r.warn.join(', ')) + ').', true); return; }
+  if (!(await confirmList('Внимание — фрезата слиза под плочата:', (r.deep || []).map(function (x) { return '№' + (i + 1) + (f.label ? ' ' + f.label : '') + ' — ' + x.text; }), 'Свали въпреки това'))) return;
   download(new Blob([toCp1251(dxfDoc([{ paths: r.paths, dx: 0, dy: 0 }]))], { type: 'application/dxf' }), dxfNameFor(f, i));
 };
-ACT.dxfAllZip = function () {
+ACT.dxfAllZip = async function () {
   var d = dxfFiles(); if (!d.files.length) { toast('Няма фронтове.', true); return; }
+  if (!(await confirmList('Внимание — фрезата слиза под плочата:', deepFronts(), 'Свали въпреки това'))) return;
   download(makeZip(d.files), safeName(P.name || 'Фронтове') + ' DXF.zip');
   var w = warnSummary(); toast(d.files.length + ' DXF в ZIP.' + (w.length ? ' Внимание — ' + w.join(' · ') : ''), !!w.length);
 };
@@ -988,8 +1052,9 @@ function renderTables() {
     return '<div class="prev" style="flex-direction:column;justify-content:flex-start;gap:6px"><div class="row" style="justify-content:space-between"><b>Маса ' + (k + 1) + '</b><span class="hint">' + esc(pieceName(tb.L)) + (tb.R ? ' + ' + esc(pieceName(tb.R)) : ' · сам') + (tb.L.rot || (tb.R && tb.R.rot) ? ' · завъртян' : '') + '</span></div>' + tableSVG(t, tb, k) + '</div>';
   }).join('') + (t.skip.length ? '<div class="tag warn">⚠ Не се събират на масата: ' + esc(t.skip.join(', ')) + '</div>' : '');
 }
-ACT.dxfTables = function () {
+ACT.dxfTables = async function () {
   var d = tableFiles(); if (!d.files.length) { toast('Няма фронтове с фрезовка.', true); return; }
+  if (!(await confirmList('Внимание — фрезата слиза под плочата:', deepFronts(), 'Свали въпреки това'))) return;
   download(makeZip(d.files), safeName(P.name || 'Фронтове') + ' маси DXF.zip');
   var w = warnSummary().concat(d.t.skip.length ? ['не се събират: ' + d.t.skip.join(', ')] : []);
   toast(d.files.length + ' маси в ZIP.' + (w.length ? ' Внимание — ' + w.join(' · ') : ''), !!w.length);
@@ -1187,13 +1252,17 @@ function asciiName(s) {
 }
 // Файловете: за всяка маса — по един за инструмент, по реда на първата им операция
 function gcodeFiles() {
-  var t = tableLayout(), files = [], warn = [];
+  var t = tableLayout(), files = [], warn = [], noToolN = 0, zeroN = 0;
+  if (t.skip.length) warn.push('Не се събират на масата и нямат G-код: ' + t.skip.join(', '));
   t.tables.forEach(function (tb, k) {
     var ops = [];
     [[tb.L, 0], [tb.R, tb.rx]].forEach(function (z) { if (!z[0]) return; var pc = Object.assign({}, z[0], { dx: z[1], dy: 0 }); var fo = frontOps(pc); fo.ops.forEach(function (o) { o.pc = pc; ops.push(o); }); });
+    var opName = function (o) { return o.kind === 'groove' ? 'каналите' : o.kind === 'glass' ? 'стъклото' : opLabel(o.op, o.order); };
     var noTool = ops.filter(function (o) { return !o.tool; });
-    noTool.forEach(function (o) { warn.push('Маса ' + (k + 1) + ', ' + pieceName(o.pc) + ': операция без инструмент — пропусната'); });
-    ops = ops.filter(function (o) { return o.tool; }).sort(function (a, b) { return a.order - b.order; });
+    noTool.forEach(function (o) { warn.push('Маса ' + (k + 1) + ', ' + pieceName(o.pc) + ': ' + opName(o) + ' без инструмент — пропусната'); noToolN++; });
+    ops = ops.filter(function (o) { return o.tool; });
+    ops.filter(function (o) { return !(num(o.op.depth) - num(o.op.start) > 0); }).forEach(function (o) { warn.push('Маса ' + (k + 1) + ', ' + pieceName(o.pc) + ': ' + opName(o) + ' е с дълбочина 0 — пропусната'); zeroN++; });
+    ops = ops.filter(function (o) { return num(o.op.depth) - num(o.op.start) > 0; }).sort(function (a, b) { return a.order - b.order; });
     var byTool = [];
     ops.forEach(function (o) { var g = byTool.find(function (x) { return x.tool === o.tool; }); if (!g) byTool.push(g = { tool: o.tool, ops: [] }); g.ops.push(o); });
     byTool.forEach(function (g) {
@@ -1202,21 +1271,37 @@ function gcodeFiles() {
       // фронтовете в реда на масата: първо левия, после десния
       g.ops.sort(function (a, b) { return (a.pc.dx - b.pc.dx) || (a.order - b.order); }).forEach(function (o) { runOp(w, o); });
       w.up();
-      files.push({ name: asciiName(label) + '.nc', text: w.end(), table: k + 1, tool: g.tool });
+      var txt = w.end();
+      if (!/Z-\d*\.?\d*[1-9]/.test(txt)) { warn.push('Маса ' + (k + 1) + ', ' + (g.tool.name || toolAutoName(g.tool)) + ': няма какво да реже — файлът не е направен'); return; }
+      files.push({ name: asciiName(label) + '.nc', text: txt, table: k + 1, tool: g.tool });
     });
   });
-  return { files: files, warn: warn, tables: t };
+  return { files: files, warn: warn, tables: t, noToolN: noToolN, zeroN: zeroN };
 }
-ACT.gcodeZip = function () {
-  var g = gcodeFiles(); if (!g.files.length) { toast('Няма операции с инструменти. Задай инструменти в „Модели фрезовки“.', true); return; }
+// Защо няма нито един файл — истинската причина
+function gcodeWhyNone(g) {
+  var t = g.tables;
+  if (!t.tables.length && t.skip.length) return 'Нито един фронт не се събира на масата (' + num(P.tableX) + ' × ' + num(P.tableY) + '): ' + t.skip.join(', ') + '.';
+  if (!t.tables.length) return 'Няма фронтове с фрезовка.';
+  if (g.noToolN && !g.zeroN) return 'Няма операции с инструменти. Задай инструменти в „Модели фрезовки“.';
+  return 'Няма G-код за правене: ' + g.warn.join(' · ');
+}
+// Всичко, което трябва да се види ПРЕДИ сваляне/изпращане: под плочата + пропуснато
+function gcodeChecks(g, okText) {
+  var deep = deepFronts(), list = deep.map(function (x) { return 'Под плочата: ' + x; }).concat(g.warn);
+  return confirmList(deep.length ? 'Внимание — има фронтове, при които фрезата слиза под плочата, и/или пропуснати неща:' : 'Внимание — не всичко влиза в G-кода:', list, okText);
+}
+ACT.gcodeZip = async function () {
+  var g = gcodeFiles(); if (!g.files.length) { toast(gcodeWhyNone(g), true); return; }
+  if (!(await gcodeChecks(g, 'Свали въпреки това'))) return;
   var enc = new TextEncoder();
   download(makeZip(g.files.map(function (f) { return { name: f.name, data: enc.encode(f.text) }; })), safeName(P.name || 'Фронтове') + ' G-kod.zip');
-  toast(g.files.length + ' G-код файла.' + (g.warn.length ? ' Внимание — ' + g.warn.join(' · ') : ''), !!g.warn.length);
+  toast(g.files.length + ' G-код файла.');
 };
 ACT.gcodeSend = async function () {
-  var g = gcodeFiles(); if (!g.files.length) { toast('Няма операции с инструменти. Задай инструменти в „Модели фрезовки“.', true); return; }
+  var g = gcodeFiles(); if (!g.files.length) { toast(gcodeWhyNone(g), true); return; }
+  if (!(await gcodeChecks(g, 'Изпрати въпреки това'))) return;
   await sendToCnc(g.files.map(function (f) { return new File([f.text], f.name, { type: 'text/plain' }); }));
-  if (g.warn.length) toast('Внимание — ' + g.warn.join(' · '), true);
 };
 
 /* ================= ПАПКИ (File System Access) ================= */
@@ -1316,6 +1401,7 @@ ACT.dxfToDir = async function () {
   var h = await ensureDir('dxf'); if (!h) return;
   var d = tableFiles(), n = 0;
   if (!d.files.length) { toast('Няма фронтове с фрезовка.', true); return; }
+  if (!(await confirmList('Внимание — фрезата слиза под плочата:', deepFronts(), 'Запиши въпреки това'))) return;
   for (var i = 0; i < d.files.length; i++) { try { await writeHandle(await h.getFileHandle(d.files[i].name, { create: true }), d.files[i].data); n++; } catch (e) { toast('Грешка: ' + e.message, true); } }
   var w = warnSummary().concat(d.t.skip.length ? ['не се събират: ' + d.t.skip.join(', ')] : []);
   toast('Записани ' + n + ' маси (DXF) в „' + h.name + '“.' + (w.length ? ' Внимание — ' + w.join(' · ') : ''), !!w.length);
@@ -1328,7 +1414,15 @@ var TOOL_DEFAULTS = { n: 1, name: '', type: 'flat', notes: '', d: 6, angle: 90, 
 // Стари записи (до v2.7): подаването беше в мм/мин, видът „Друга“ → „Специална“
 function fixTool(t) { var x = Object.assign({}, t); if (x.fu == null) x.fu = (x.feed != null ? 'm' : 's'); if (x.type === 'other') x.type = 'special'; if (x.so == null) x.so = Math.round(num(x.d, 6) * 0.4 * 100) / 100; if (x.fso == null) x.fso = Math.round(num(x.d, 6) * 0.021 * 100) / 100; if (x.cso == null) x.cso = Math.round(num(x.d, 6) * 0.25 * 100) / 100; return Object.assign({}, TOOL_DEFAULTS, x); }
 var tools = (function () { try { var a = JSON.parse(localStorage.getItem('kraftcnc-tools') || '[]'); if (Array.isArray(a)) return a.map(fixTool); } catch (e) {} return []; })();
-function saveTools() { try { localStorage.setItem('kraftcnc-tools', JSON.stringify(tools)); } catch (e) {} }
+function saveTools() { try { localStorage.setItem('kraftcnc-tools', JSON.stringify(tools)); } catch (e) {} markLib(); }
+// №24: моделите и инструментите са само в този браузър — напомняне, ако има промени, които не са в копие от няколко дни
+var BACKUP_DAYS = 3;
+function markLib() { if (typeof S === 'undefined') return; if (!S.libDirtySince) { S.libDirtySince = Date.now(); saveS(); } updateBackupNote(); }
+function backupDue() { return typeof S !== 'undefined' && S.libDirtySince && (Date.now() - S.libDirtySince) >= BACKUP_DAYS * 864e5; }
+function updateBackupNote() {
+  var due = backupDue(), days = due ? Math.floor((Date.now() - S.libDirtySince) / 864e5) : 0;
+  document.querySelectorAll('[data-backup]').forEach(function (n) { n.hidden = !due; var sp = n.querySelector('.bdays'); if (sp) sp.textContent = days; var ls = n.querySelector('.blast'); if (ls) ls.textContent = S.libExported ? new Date(S.libExported).toLocaleDateString('bg-BG') : 'никога'; });
+}
 function toolById(id) { for (var i = 0; i < tools.length; i++) if (tools[i].id === id) return tools[i]; return null; }
 function toolTypeName(ty) { return (TOOL_TYPES.find(function (x) { return x[0] === ty; }) || ['', 'Друга'])[1]; }
 function toolAutoName(t) { return t.type === 'v' ? 'V-Bit (' + fmt(num(t.angle), 0) + ' deg ' + fmt(num(t.d), 1).replace(/,0$/, '') + ' mm)' : (TOOL_TYPES.find(function (x) { return x[0] === t.type; }) || ['', '', 'Tool'])[2] + ' (' + fmt(num(t.d), 1).replace(/,0$/, '') + ' mm)'; }
@@ -1466,7 +1560,7 @@ function updateSaveBar() {
   bar.innerHTML = d ? '<span>● Има незапазени промени по „' + esc(m.name) + '“</span><span style="flex:1"></span><button type="button" class="ghost" data-do="mRevert">Отмени промените</button><button type="button" class="primary" data-do="mSave">Запази модела</button>'
     : '<span>✓ „' + esc(m.name) + '“ е запазен</span><span style="flex:1"></span><button type="button" class="primary" disabled>Запази модела</button>';
 }
-ACT.mSave = function () { var m = modelById(mSel); if (!m) return; snapModel(m); saveModels(); updateSaveBar(); toast('Моделът „' + m.name + '“ е запазен.'); };
+ACT.mSave = function () { var m = modelById(mSel); if (!m) return; snapModel(m); saveModels(); markLib(); updateSaveBar(); toast('Моделът „' + m.name + '“ е запазен.'); };
 ACT.mRevert = async function () {
   var m = modelById(mSel); if (!m || !mDirty(m)) return;
   if (!(await yes('Да отменя всички незапазени промени по „' + m.name + '“?', 'Отмени промените', true))) return;
@@ -1582,8 +1676,8 @@ $('#mForm').addEventListener('input', function (e) {
 });
 ['mPW', 'mPH'].forEach(function (id) { $('#' + id).addEventListener('input', function () { renderModels(); }); });
 var mcT; function modelsChanged() { updateSaveBar(); clearTimeout(mcT); mcT = setTimeout(function () { renderProjHead(); renderFronts(); }, 250); }
-ACT.mNew = function () { var m = normModel({ id: uid(), name: 'Модел ' + (models.length + 1) }); models.push(m); snapModel(m); mSel = m.id; vSel = ''; saveModels(); renderModels(); modelsChanged(); };
-ACT.mDup = function () { var s = modelById(mSel); if (!s) return; var m = normModel(Object.assign({}, s, { id: uid(), name: s.name + ' (копие)', sample: false })); models.splice(models.indexOf(s) + 1, 0, m); snapModel(m); mSel = m.id; vSel = ''; saveModels(); renderModels(); modelsChanged(); };
+ACT.mNew = function () { var m = normModel({ id: uid(), name: 'Модел ' + (models.length + 1) }); models.push(m); snapModel(m); markLib(); mSel = m.id; vSel = ''; saveModels(); renderModels(); modelsChanged(); };
+ACT.mDup = function () { var s = modelById(mSel); if (!s) return; var m = normModel(Object.assign({}, s, { id: uid(), name: s.name + ' (копие)', sample: false })); models.splice(models.indexOf(s) + 1, 0, m); snapModel(m); markLib(); mSel = m.id; vSel = ''; saveModels(); renderModels(); modelsChanged(); };
 ACT.mDel = async function () {
   var s = modelById(mSel); if (!s) return;
   if (models.length <= 1) { toast('Трябва да остане поне един модел.', true); return; }
@@ -1591,15 +1685,16 @@ ACT.mDel = async function () {
   var i = models.indexOf(s), rest = models.filter(function (m) { return m !== s; });
   var repl = rest.find(function (m) { return m.id === 'm1'; }) || rest.find(function (m) { return m.id !== 'smooth'; }) || rest[0];
   if (!(await yes('Да изтрия модела „' + s.name + '“?' + (used.length ? '\n\nПолзва се в ' + used.length + ' фронта от поръчката — те минават на „' + repl.name + '“.' : ''), 'Изтрий', true))) return;
-  models.splice(i, 1); delete mSnap[s.id];
+  models.splice(i, 1); delete mSnap[s.id]; markLib();
   used.forEach(function (f) { f.model = repl.id; f.variant = ''; }); if (used.length) markDirty();
   mSel = (models[i] || models[i - 1]).id; saveModels(); renderModels(); modelsChanged(); toast('Моделът „' + s.name + '“ е изтрит.');
 };
 ACT.mExport = async function () {
   var data = JSON.stringify({ app: 'KRAFTCNC-models', v: 2, saved: new Date().toISOString(), models: models, tools: tools }, null, 1);
-  if (window.showSaveFilePicker) { try { var h = await window.showSaveFilePicker({ suggestedName: 'KRAFTCNC модели.json', types: [{ description: 'Библиотека модели', accept: { 'application/json': ['.json'] } }] }); await writeHandle(h, data); toast('Библиотеката е запазена: ' + h.name); } catch (e) { if (e.name !== 'AbortError') toast(e.message, true); } }
-  else download(new Blob([data], { type: 'application/json' }), 'KRAFTCNC модели.json');
+  if (window.showSaveFilePicker) { try { var h = await window.showSaveFilePicker({ suggestedName: 'KRAFTCNC модели.json', types: [{ description: 'Библиотека модели', accept: { 'application/json': ['.json'] } }] }); await writeHandle(h, data); libExported(); toast('Библиотеката е запазена: ' + h.name); } catch (e) { if (e.name !== 'AbortError') toast(e.message, true); } }
+  else { download(new Blob([data], { type: 'application/json' }), 'KRAFTCNC модели.json'); libExported(); }
 };
+function libExported() { S.libExported = Date.now(); S.libDirtySince = 0; saveS(); updateBackupNote(); }
 ACT.mImport = function () { $('#fileLib').click(); };
 $('#fileLib').addEventListener('change', async function (e) {
   var f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -1652,6 +1747,8 @@ window.addEventListener('beforeunload', function (e) { if ((dirty && fileHandle)
   try { dirs.cnc = await IDB.get('dir-cnc'); dirs.dxf = await IDB.get('dir-dxf'); } catch (e) {}
   renderDirs(); renderHist();
   var q = new URLSearchParams(location.search).get('tab'); if (q) showTab(q);
+  updateBackupNote();
+  if (backupDue() && (!S.lastRemind || Date.now() - S.lastRemind > 864e5)) { S.lastRemind = Date.now(); saveS(); toast('Напомняне: моделите и инструментите имат промени, които не са в копие. Настройки → Модели фрезовки → „Запази библиотеката…“'); }
 })();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
 </script>
